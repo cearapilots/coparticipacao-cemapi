@@ -10,7 +10,7 @@ import {
   listEmployeeStatementExports,
   deleteEmployeeStatementExport,
 } from "@/lib/employee-statements.functions";
-import { previewRenegotiation, renegotiateInstallments } from "@/lib/renegotiation.functions";
+import { previewRenegotiation, renegotiateInstallments, changePlanInstallments } from "@/lib/renegotiation.functions";
 import { listMonthlyCapOverrides, setMonthlyCapOverride, removeMonthlyCapOverride } from "@/lib/monthly-cap.functions";
 import { sourceLabel, statusLabel, statusVariant } from "@/lib/labels";
 import { Loading } from "@/components/ui/spinner";
@@ -25,7 +25,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { centsToMoney, moneyToCents } from "@/lib/calc/money";
-import { formatMonthPtBR, toMonthISO } from "@/lib/calc/date";
+import { addMonths, formatMonthPtBR, toMonthISO } from "@/lib/calc/date";
+import { splitIntoInstallments } from "@/lib/calc/installments";
 import { useMemo, useState } from "react";
 import { Trash2, FileDown, Download, Info } from "lucide-react";
 import { toast } from "sonner";
@@ -50,6 +51,7 @@ function EmployeeDetail() {
   const deleteStatement = useServerFn(deleteEmployeeStatementExport);
   const previewReneg = useServerFn(previewRenegotiation);
   const doReneg = useServerFn(renegotiateInstallments);
+  const doPlanChange = useServerFn(changePlanInstallments);
   const fetchCapOverrides = useServerFn(listMonthlyCapOverrides);
   const setCapFn = useServerFn(setMonthlyCapOverride);
   const removeCapFn = useServerFn(removeMonthlyCapOverride);
@@ -64,6 +66,9 @@ function EmployeeDetail() {
   const [renegOpen, setRenegOpen] = useState(false);
   const [renegCount, setRenegCount] = useState(3);
   const [renegReason, setRenegReason] = useState("");
+  const [planEdit, setPlanEdit] = useState<{ id: string; label: string; total: number; count: number; firstDue: string } | null>(null);
+  const [planCount, setPlanCount] = useState(4);
+  const [planReason, setPlanReason] = useState("");
   const [capMonth, setCapMonth] = useState<string | null>(null); // payroll_month ISO do mês em edição
   const [capDraft, setCapDraft] = useState("");
   const [capReason, setCapReason] = useState("");
@@ -163,6 +168,16 @@ function EmployeeDetail() {
     onError: (e: Error) => toast.error(e.message),
   });
 
+  const planChangeMut = useMutation({
+    mutationFn: () => doPlanChange({ data: { plan_id: planEdit!.id, installment_count: planCount, reason: planReason.trim() } }),
+    onSuccess: (r) => {
+      toast.success(`Lançamento alterado para ${r.installment_count}x a partir de ${formatMonthPtBR(r.first_due_month)}.`);
+      setPlanEdit(null);
+      qc.invalidateQueries({ queryKey: ["employee-detail", id] });
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
   const pdfPreview = useMemo(() => {
     if (!data) return null;
     const refMonth = toMonthISO(pdfMonth);
@@ -188,6 +203,32 @@ function EmployeeDetail() {
     .reduce((s: number, i: any) => s + (i.scheduled_amount_cents ?? 0), 0);
   const lastUsage = monthly_usages[0];
   const lastClosed = ledger.filter((r: any) => r.status === "closed" || r.status === "exported").slice(-1)[0];
+  const lastClosedMonth = lastClosed ? toMonthISO(lastClosed.payroll_month) : null;
+
+  // Um resumo por lançamento (plano) com parcelas ativas, para permitir alterar
+  // o número de parcelas de um lançamento específico.
+  const activePlans = installment_plans
+    .map((p: any) => {
+      const its = installment_items
+        .filter((i: any) => i.installment_plan_id === p.id && i.status !== "superseded")
+        .sort((a: any, b: any) => (a.due_month < b.due_month ? -1 : 1));
+      if (its.length === 0) return null;
+      const firstDue = toMonthISO(its[0].due_month);
+      return {
+        id: p.id,
+        source_type: p.source_type,
+        competence_month: its[0].competence_month,
+        total: its.reduce((s: number, i: any) => s + (i.scheduled_amount_cents ?? 0), 0),
+        count: its.length,
+        firstDue,
+        lastDue: toMonthISO(its[its.length - 1].due_month),
+        editable: !lastClosedMonth || firstDue > lastClosedMonth,
+      };
+    })
+    .filter(Boolean) as Array<{ id: string; source_type: string; competence_month: string | null; total: number; count: number; firstDue: string; lastDue: string; editable: boolean }>;
+  const planPreview = planEdit
+    ? splitIntoInstallments(planEdit.total, planCount).map((amt, i) => ({ n: i + 1, month: addMonths(planEdit.firstDue, i), amt }))
+    : [];
 
   return (
     <div className="space-y-6">
@@ -331,7 +372,65 @@ function EmployeeDetail() {
           </CardContent></Card>
         </TabsContent>
 
-        <TabsContent value="parcelas" className="mt-4">
+        <TabsContent value="parcelas" className="mt-4 space-y-4">
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Por lançamento</CardTitle>
+              <CardDescription>
+                Cada lançamento e em quantas vezes ele está sendo descontado.
+                {isAdminOrRh && " Para mudar o número de parcelas de um lançamento cuja 1ª parcela está em mês fechado, reabra o mês em Fechamento mensal."}
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <Table>
+                <TableHeader><TableRow>
+                  <TableHead>Competência</TableHead>
+                  <TableHead>Origem</TableHead>
+                  <TableHead className="text-right">Total</TableHead>
+                  <TableHead className="text-center">Parcelas</TableHead>
+                  <TableHead>Meses de desconto</TableHead>
+                  {isAdminOrRh && <TableHead></TableHead>}
+                </TableRow></TableHeader>
+                <TableBody>
+                  {activePlans.length === 0 && <TableRow><TableCell colSpan={isAdminOrRh ? 6 : 5} className="text-center text-muted-foreground py-6">Nenhum lançamento parcelado</TableCell></TableRow>}
+                  {activePlans.map((p) => (
+                    <TableRow key={p.id}>
+                      <TableCell>{p.competence_month ? formatMonthPtBR(p.competence_month) : "—"}</TableCell>
+                      <TableCell><Badge variant="secondary">{sourceLabel(p.source_type)}</Badge></TableCell>
+                      <TableCell className="text-right">{centsToMoney(p.total)}</TableCell>
+                      <TableCell className="text-center font-medium">{p.count}x</TableCell>
+                      <TableCell className="text-sm">
+                        {p.firstDue === p.lastDue ? formatMonthPtBR(p.firstDue) : `${formatMonthPtBR(p.firstDue)} a ${formatMonthPtBR(p.lastDue)}`}
+                      </TableCell>
+                      {isAdminOrRh && (
+                        <TableCell className="text-right">
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            disabled={!p.editable}
+                            title={p.editable ? undefined : `1ª parcela em mês fechado (${formatMonthPtBR(p.firstDue)}). Reabra o mês para alterar.`}
+                            onClick={() => {
+                              setPlanEdit({
+                                id: p.id,
+                                label: `${sourceLabel(p.source_type)}${p.competence_month ? ` — ${formatMonthPtBR(p.competence_month)}` : ""}`,
+                                total: p.total,
+                                count: p.count,
+                                firstDue: p.firstDue,
+                              });
+                              setPlanCount(p.count + 1);
+                              setPlanReason("");
+                            }}
+                          >
+                            Alterar parcelas
+                          </Button>
+                        </TableCell>
+                      )}
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </CardContent>
+          </Card>
           <Card>
             {isAdminOrRh && (
               <CardHeader>
@@ -557,6 +656,79 @@ function EmployeeDetail() {
               disabled={renegMut.isPending}
             >
               {renegMut.isPending ? "Salvando..." : "Confirmar"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={planEdit !== null} onOpenChange={(o) => { if (!o) setPlanEdit(null); }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Alterar parcelas — {planEdit?.label}</DialogTitle>
+          </DialogHeader>
+          {planEdit && (
+            <div className="space-y-4">
+              <Alert>
+                <Info className="h-4 w-4" />
+                <AlertDescription>
+                  Muda só este lançamento. O total e o mês da 1ª parcela ({formatMonthPtBR(planEdit.firstDue)}) são
+                  mantidos; as parcelas atuais ({planEdit.count}x) ficam no histórico como substituídas.
+                </AlertDescription>
+              </Alert>
+              <div className="text-sm border rounded-md p-3 bg-muted/30 flex justify-between">
+                <span>Total do lançamento:</span>
+                <b>{centsToMoney(planEdit.total)}</b>
+              </div>
+              <div>
+                <Label>Número de parcelas</Label>
+                <Input
+                  type="number"
+                  min={1}
+                  max={24}
+                  value={planCount}
+                  onChange={(e) => setPlanCount(Math.max(1, Math.min(24, Number(e.target.value) || 1)))}
+                  className="w-32"
+                />
+              </div>
+              <div className="max-h-48 overflow-y-auto border rounded-md">
+                <Table>
+                  <TableHeader><TableRow>
+                    <TableHead>Parcela</TableHead>
+                    <TableHead>Mês</TableHead>
+                    <TableHead className="text-right">Valor</TableHead>
+                  </TableRow></TableHeader>
+                  <TableBody>
+                    {planPreview.map((it) => (
+                      <TableRow key={it.n}>
+                        <TableCell>{it.n}/{planCount}</TableCell>
+                        <TableCell>{formatMonthPtBR(it.month)}</TableCell>
+                        <TableCell className="text-right">{centsToMoney(it.amt)}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+              <div>
+                <Label>Justificativa (obrigatória)</Label>
+                <Textarea
+                  value={planReason}
+                  onChange={(e) => setPlanReason(e.target.value)}
+                  placeholder="Ex: RH decidiu parcelar este lançamento em 4x em vez de 3x."
+                />
+              </div>
+            </div>
+          )}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setPlanEdit(null)}>Cancelar</Button>
+            <Button
+              onClick={() => {
+                if (planReason.trim().length < 10) { toast.error("Informe uma justificativa (mín. 10 caracteres)."); return; }
+                if (planEdit && planCount === planEdit.count) { toast.error(`O lançamento já está em ${planCount}x.`); return; }
+                planChangeMut.mutate();
+              }}
+              disabled={planChangeMut.isPending}
+            >
+              {planChangeMut.isPending ? "Salvando..." : "Confirmar"}
             </Button>
           </DialogFooter>
         </DialogContent>

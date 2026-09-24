@@ -1,12 +1,15 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { previewMonthClosing, closeMonth, getMonthComposition, listPayrollExports } from "@/lib/closing.functions";
+import { previewMonthClosing, closeMonth, reopenMonth, getMonthComposition, listPayrollExports } from "@/lib/closing.functions";
+import { getMyRoles } from "@/lib/settings.functions";
+import { statusLabel } from "@/lib/labels";
 import { generatePayrollXlsx, getPayrollExportDownloadUrl } from "@/lib/payroll-exports.functions";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -17,7 +20,7 @@ import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Download, Info, Lock } from "lucide-react";
+import { Download, Info, Lock, LockOpen } from "lucide-react";
 import { Loading } from "@/components/ui/spinner";
 import { PageHeader } from "@/components/page-header";
 
@@ -36,6 +39,7 @@ function ClosingPage() {
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
   const [compEmp, setCompEmp] = useState<{ id: string; name: string } | null>(null);
+  const [reopenReason, setReopenReason] = useState("");
   const qc = useQueryClient();
 
   const preview = useServerFn(previewMonthClosing);
@@ -44,6 +48,10 @@ function ClosingPage() {
   const generateXlsx = useServerFn(generatePayrollXlsx);
   const getDownloadUrl = useServerFn(getPayrollExportDownloadUrl);
   const listExports = useServerFn(listPayrollExports);
+  const reopen = useServerFn(reopenMonth);
+  const fetchRoles = useServerFn(getMyRoles);
+  const { data: myRoles = [] } = useQuery({ queryKey: ["my-roles"], queryFn: () => fetchRoles() });
+  const isAdmin = myRoles.includes("admin");
 
   const previewMut = useMutation({
     mutationFn: () => preview({ data: { payroll_month: toMonthISO(month) } }),
@@ -55,6 +63,20 @@ function ClosingPage() {
     mutationFn: () => close({ data: { payroll_month: toMonthISO(month) } }),
     onSuccess: (r) => {
       toast.success(`Mês fechado. Total: ${centsToMoney(r.total_amount_cents)}`);
+      qc.invalidateQueries();
+      previewMut.mutate();
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  const reopenMut = useMutation({
+    mutationFn: (reason: string) => reopen({ data: { payroll_month: toMonthISO(month), reason } }),
+    onSuccess: (r) => {
+      toast.success(`${formatMonthPtBR(r.month)} reaberto. Faça os ajustes e feche o mês novamente.`);
+      if (r.had_official_xlsx) {
+        toast.warning("O XLSX oficial deste mês já tinha sido gerado. Depois de fechar de novo, envie o novo arquivo à contabilidade.");
+      }
+      setReopenReason("");
       qc.invalidateQueries();
       previewMut.mutate();
     },
@@ -117,6 +139,7 @@ function ClosingPage() {
           <div><b>Gerar prévia</b> apenas calcula e mostra os valores do mês — não altera nada.</div>
           <div><b>Baixar XLSX prévia</b> gera um arquivo de conferência antes do fechamento, sem marcar o mês como fechado.</div>
           <div><b>Fechar mês</b> congela os valores como oficiais. Depois de fechado, alterações retroativas viram <b>ajuste controlado</b> em um mês futuro — o mês fechado nunca é sobrescrito. Nenhum mês é fechado automaticamente.</div>
+          <div><b>Reabrir mês</b> (só admin, último mês fechado) desfaz o fechamento para corrigir algo antes de fechar de novo — fica registrado na auditoria.</div>
         </AlertDescription>
       </Alert>
 
@@ -152,6 +175,41 @@ function ClosingPage() {
             </AlertDialog>
           )}
           {isClosed && <Badge variant="default"><Lock className="h-3 w-3 mr-1" />Mês fechado</Badge>}
+          {isClosed && isAdmin && (
+            <AlertDialog onOpenChange={(o) => { if (!o) setReopenReason(""); }}>
+              <AlertDialogTrigger asChild>
+                <Button variant="outline"><LockOpen className="h-4 w-4 mr-2" />Reabrir mês</Button>
+              </AlertDialogTrigger>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>Reabrir {formatMonthPtBR(toMonthISO(month))}?</AlertDialogTitle>
+                  <AlertDialogDescription>
+                    Os valores do mês voltam a ser <b>projetados</b> e podem ser alterados (ex.: mudar o número
+                    de parcelas de um lançamento). O fechamento atual fica no histórico como <b>reaberto</b>.
+                    Depois dos ajustes, feche o mês novamente. Se o XLSX oficial já foi enviado à contabilidade,
+                    será preciso enviar o novo.
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <div>
+                  <Label>Justificativa (obrigatória)</Label>
+                  <Textarea
+                    value={reopenReason}
+                    onChange={(e) => setReopenReason(e.target.value)}
+                    placeholder="Ex: RH pediu para parcelar o lançamento da colaboradora em 4x em vez de 3x."
+                  />
+                </div>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>Cancelar</AlertDialogCancel>
+                  <AlertDialogAction
+                    disabled={reopenReason.trim().length < 10 || reopenMut.isPending}
+                    onClick={() => reopenMut.mutate(reopenReason.trim())}
+                  >
+                    Reabrir mês
+                  </AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
+          )}
           <Button variant="outline" onClick={() => xlsxMut.mutate()} disabled={!previewData || xlsxMut.isPending}>
             <Download className="h-4 w-4 mr-2" />
             {xlsxMut.isPending ? "Gerando..." : isClosed ? "Baixar XLSX" : "Baixar XLSX (prévia)"}
@@ -309,7 +367,7 @@ function ClosingPage() {
                   <TableCell className="text-xs">{new Date(e.generated_at).toLocaleString("pt-BR")}</TableCell>
                   <TableCell className="text-right">{e.total_employees ?? "—"}</TableCell>
                   <TableCell className="text-right">{e.total_amount_cents != null ? centsToMoney(e.total_amount_cents) : "—"}</TableCell>
-                  <TableCell><Badge variant="outline">{e.status}</Badge></TableCell>
+                  <TableCell><Badge variant="outline">{statusLabel(e.status)}</Badge></TableCell>
                   <TableCell className="text-right">
                     {e.file_storage_path ? (
                       <Button variant="ghost" size="sm" onClick={async () => {

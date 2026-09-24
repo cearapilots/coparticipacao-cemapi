@@ -149,6 +149,97 @@ export const closeMonth = createServerFn({ method: "POST" })
     return { export_id: exportRow.id, total_amount_cents: totalAmount, total_employees: rows.length };
   });
 
+/**
+ * Reabre um mês fechado (só admin), para corrigir algo que passou no
+ * fechamento (ex.: RH decidiu outro número de parcelas depois de fechar).
+ * - Só o ÚLTIMO mês fechado pode ser reaberto: o carryover encadeia os meses,
+ *   então reabrir um mês do meio deixaria os posteriores inconsistentes.
+ * - O ledger do mês volta para 'projected'; o snapshot (payroll_exports +
+ *   itens) NÃO é apagado — fica marcado como 'reopened' para histórico.
+ * - Exige justificativa e registra auditoria. Depois é só fechar de novo.
+ */
+export const reopenMonth = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d) => z.object({
+    payroll_month: z.string(),
+    reason: z.string().trim().min(10, "Justificativa deve ter ao menos 10 caracteres").max(500),
+  }).parse(d))
+  .handler(async ({ context, data }) => {
+    const { requireAnyRole } = await import("./authz.server");
+    await requireAnyRole(context.supabase, context.userId, ["admin"]);
+    const { logAudit } = await import("./audit.server");
+    const { recalculateEmployeeLedger } = await import("./ledger.server");
+
+    const month = toMonthISO(data.payroll_month);
+
+    const { data: closedRows, error: cErr } = await context.supabase
+      .from("payroll_monthly_ledger")
+      .select("id, employee_id, status")
+      .eq("payroll_month", month)
+      .in("status", ["closed", "exported"]);
+    if (cErr) throw cErr;
+    if (!closedRows || closedRows.length === 0) {
+      throw new Error("Este mês não está fechado.");
+    }
+
+    const { data: later, error: lErr } = await context.supabase
+      .from("payroll_monthly_ledger")
+      .select("payroll_month")
+      .gt("payroll_month", month)
+      .in("status", ["closed", "exported"])
+      .order("payroll_month", { ascending: false })
+      .limit(1);
+    if (lErr) throw lErr;
+    if (later && later.length > 0) {
+      throw new Error("Só é possível reabrir o último mês fechado. Há um mês posterior já fechado.");
+    }
+
+    const { data: exportsOfMonth, error: exErr } = await context.supabase
+      .from("payroll_exports")
+      .select("id, status, total_amount_cents, total_employees, file_storage_path")
+      .eq("payroll_month", month)
+      .in("status", ["closed", "exported"]);
+    if (exErr) throw exErr;
+
+    const { error: ledErr } = await context.supabase
+      .from("payroll_monthly_ledger")
+      .update({ status: "projected", closed_at: null, exported_at: null, export_id: null })
+      .in("id", closedRows.map((r) => r.id));
+    if (ledErr) throw new Error(`Falha ao reabrir ledger: ${ledErr.message}`);
+
+    if (exportsOfMonth && exportsOfMonth.length > 0) {
+      const { error: updErr } = await context.supabase
+        .from("payroll_exports")
+        .update({ status: "reopened", notes: `Mês reaberto: ${data.reason}` })
+        .in("id", exportsOfMonth.map((e) => e.id));
+      if (updErr) throw new Error(`Falha ao marcar fechamento como reaberto: ${updErr.message}`);
+    }
+
+    // Recalcula a partir do mês reaberto (inclui o próprio mês, agora aberto).
+    const employeeIds = Array.from(new Set(closedRows.map((r) => r.employee_id)));
+    for (const empId of employeeIds) {
+      await recalculateEmployeeLedger(context.supabase, empId, month);
+    }
+
+    await logAudit(context.supabase, context.userId, {
+      action: "month.reopen",
+      entityType: "payroll_export",
+      entityId: exportsOfMonth?.[0]?.id ?? null,
+      beforeSnapshot: {
+        payroll_month: month,
+        ledger_rows: closedRows.length,
+        exports: exportsOfMonth ?? [],
+      },
+      afterSnapshot: { payroll_month: month, reason: data.reason },
+    });
+
+    return {
+      month,
+      reopened_rows: closedRows.length,
+      had_official_xlsx: (exportsOfMonth ?? []).some((e) => e.status === "exported" || !!e.file_storage_path),
+    };
+  });
+
 export const listPayrollExports = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {

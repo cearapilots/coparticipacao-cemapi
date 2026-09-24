@@ -211,6 +211,7 @@ export const generatePayrollXlsx = createServerFn({ method: "POST" })
         .from("payroll_exports")
         .select("*")
         .eq("payroll_month", month)
+        .neq("status", "reopened")
         .order("generated_at", { ascending: false })
         .limit(1)
         .maybeSingle();

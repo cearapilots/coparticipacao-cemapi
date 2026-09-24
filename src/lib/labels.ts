@@ -25,6 +25,7 @@ export function statusLabel(s: string): string {
     active: "Ativo",
     cancelled: "Cancelado",
     superseded: "Substituída",
+    reopened: "Reaberto",
   };
   return map[s] ?? s;
 }
