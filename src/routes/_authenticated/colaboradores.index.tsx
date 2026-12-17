@@ -169,7 +169,7 @@ function EmployeesPage() {
             </Button>
           </div>
         </CardHeader>
-        <CardContent>
+        <CardContent className="overflow-x-auto">
           <Table>
             <TableHeader><TableRow>
               <TableHead>Nome</TableHead>
@@ -189,12 +189,16 @@ function EmployeesPage() {
                   <TableCell className="font-medium">
                     <Link to="/colaboradores/$id" params={{ id: emp.id }} className="hover:underline">{emp.full_name}</Link>
                   </TableCell>
-                  <TableCell>{emp.payroll_code ?? "—"}</TableCell>
+                  <TableCell>
+                    {emp.payroll_code ? emp.payroll_code : emp.status === "active" ? (
+                      <Badge variant="warning" title="Sem código folha, a pessoa aparece com aviso no Excel">sem código folha</Badge>
+                    ) : "—"}
+                  </TableCell>
                   <TableCell>{emp.registration_number ?? "—"}</TableCell>
                   <TableCell>{emp.role ?? "—"}</TableCell>
                   <TableCell>{emp.section_name ?? "—"}</TableCell>
                   <TableCell>
-                    <Badge variant={emp.status === "active" ? "default" : "secondary"}>
+                    <Badge variant={emp.status === "active" ? "success" : "secondary"}>
                       {emp.status === "active" ? "Ativo" : "Inativo"}
                     </Badge>
                   </TableCell>
