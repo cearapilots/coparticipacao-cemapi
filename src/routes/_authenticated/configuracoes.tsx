@@ -1,7 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { listSettings, updateSetting, getMyRoles, listUsers, setUserRole } from "@/lib/settings.functions";
+import {
+  listSettings, updateSetting, getMyRoles, listUsers, setUserRole, inviteUser, createPasswordLink,
+} from "@/lib/settings.functions";
 import { listAuditLog } from "@/lib/audit.functions";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -12,7 +14,11 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
+} from "@/components/ui/dialog";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Copy, KeyRound, UserPlus, Check } from "lucide-react";
 import { Loading } from "@/components/ui/spinner";
 import { useState, useEffect } from "react";
 import { toast } from "sonner";
@@ -47,6 +53,8 @@ function auditActionLabel(a: string): string {
     "payroll.xlsx.generate": "Gerou XLSX (oficial)",
     "employee_statement.generate": "Gerou demonstrativo PDF",
     "employee_statement.delete": "Apagou demonstrativo PDF",
+    "user.invite": "Convidou usuário",
+    "user.password_link": "Gerou link de nova senha",
   };
   return map[a] ?? a;
 }
@@ -265,52 +273,230 @@ function ParamsPanel({ isAdmin }: { isAdmin: boolean }) {
   );
 }
 
+type AppRole = "admin" | "rh" | "leitura";
+
+const ROLE_INFO: Record<AppRole, { label: string; description: string }> = {
+  admin: { label: "Admin", description: "Tudo, inclusive usuários e configurações." },
+  rh: { label: "RH", description: "Importar, fechar o mês, Excel e demonstrativos." },
+  leitura: { label: "Leitura", description: "Só consulta, sem alterar nada." },
+};
+
+function redirectUrl() {
+  return `${window.location.origin}/redefinir-senha`;
+}
+
 function UsersPanel() {
   const fetchList = useServerFn(listUsers);
   const setRole = useServerFn(setUserRole);
+  const inviteFn = useServerFn(inviteUser);
+  const passwordLinkFn = useServerFn(createPasswordLink);
   const qc = useQueryClient();
   const { data: users = [] } = useQuery({ queryKey: ["users-list"], queryFn: () => fetchList() });
 
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const [form, setForm] = useState<{ email: string; full_name: string; role: AppRole }>({
+    email: "", full_name: "", role: "rh",
+  });
+  const [generated, setGenerated] = useState<{ title: string; who: string; link: string } | null>(null);
+
   const toggleMut = useMutation({
-    mutationFn: (p: { user_id: string; role: "admin" | "rh" | "leitura"; grant: boolean }) => setRole({ data: p }),
+    mutationFn: (p: { user_id: string; role: AppRole; grant: boolean }) => setRole({ data: p }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["users-list"] }),
     onError: (e: Error) => toast.error(e.message),
   });
 
-  const roles: Array<"admin" | "rh" | "leitura"> = ["admin", "rh", "leitura"];
+  const inviteMut = useMutation({
+    mutationFn: () => inviteFn({ data: { ...form, redirect_to: redirectUrl() } }),
+    onSuccess: (r) => {
+      qc.invalidateQueries({ queryKey: ["users-list"] });
+      setInviteOpen(false);
+      setGenerated({ title: "Usuário criado", who: form.full_name || form.email, link: r.action_link });
+      setForm({ email: "", full_name: "", role: "rh" });
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  const linkMut = useMutation({
+    mutationFn: (u: { id: string; label: string }) =>
+      passwordLinkFn({ data: { user_id: u.id, redirect_to: redirectUrl() } }).then((r) => ({ ...r, label: u.label })),
+    onSuccess: (r) => setGenerated({ title: "Link de nova senha", who: r.label, link: r.action_link }),
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  const roles: AppRole[] = ["admin", "rh", "leitura"];
 
   return (
     <Card>
-      <CardHeader><CardTitle className="text-base">Usuários</CardTitle></CardHeader>
-      <CardContent>
-        <Table>
-          <TableHeader><TableRow>
-            <TableHead>Usuário</TableHead>
-            {roles.map((r) => <TableHead key={r} className="text-center">{r}</TableHead>)}
-          </TableRow></TableHeader>
-          <TableBody>
-            {users.map((u: any) => (
-              <TableRow key={u.id}>
-                <TableCell>
-                  <div className="font-medium">{u.full_name || u.email}</div>
-                  <div className="text-xs text-muted-foreground">{u.email}</div>
-                </TableCell>
-                {roles.map((r) => {
-                  const has = (u.roles ?? []).includes(r);
-                  return (
-                    <TableCell key={r} className="text-center">
-                      <Checkbox
-                        checked={has}
-                        onCheckedChange={(v) => toggleMut.mutate({ user_id: u.id, role: r, grant: !!v })}
-                      />
-                    </TableCell>
-                  );
-                })}
-              </TableRow>
+      <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3 space-y-0">
+        <div className="space-y-1">
+          <CardTitle className="text-base">Usuários</CardTitle>
+          <CardDescription>
+            {roles.map((r) => (
+              <span key={r} className="mr-3 inline-block">
+                <b className="font-medium text-foreground">{ROLE_INFO[r].label}:</b> {ROLE_INFO[r].description}
+              </span>
             ))}
-          </TableBody>
-        </Table>
+          </CardDescription>
+        </div>
+        <Button onClick={() => setInviteOpen(true)}>
+          <UserPlus className="h-4 w-4 mr-2" /> Adicionar usuário
+        </Button>
+      </CardHeader>
+      <CardContent>
+        <div className="overflow-x-auto">
+          <Table>
+            <TableHeader><TableRow>
+              <TableHead>Usuário</TableHead>
+              {roles.map((r) => <TableHead key={r} className="text-center">{ROLE_INFO[r].label}</TableHead>)}
+              <TableHead className="text-right">Senha</TableHead>
+            </TableRow></TableHeader>
+            <TableBody>
+              {users.map((u: any) => {
+                const userRoles: string[] = u.roles ?? [];
+                const label = u.full_name || u.email;
+                return (
+                  <TableRow key={u.id}>
+                    <TableCell>
+                      <div className="font-medium flex items-center gap-2">
+                        {label}
+                        {userRoles.length === 0 && <Badge variant="warning">Sem acesso</Badge>}
+                      </div>
+                      <div className="text-xs text-muted-foreground">{u.email}</div>
+                    </TableCell>
+                    {roles.map((r) => {
+                      const has = userRoles.includes(r);
+                      return (
+                        <TableCell key={r} className="text-center">
+                          <Checkbox
+                            checked={has}
+                            aria-label={`${ROLE_INFO[r].label} para ${label}`}
+                            onCheckedChange={(v) => toggleMut.mutate({ user_id: u.id, role: r, grant: !!v })}
+                          />
+                        </TableCell>
+                      );
+                    })}
+                    <TableCell className="text-right">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        disabled={linkMut.isPending}
+                        onClick={() => linkMut.mutate({ id: u.id, label })}
+                      >
+                        <KeyRound className="h-3.5 w-3.5 mr-1" /> Link de nova senha
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+        </div>
       </CardContent>
+
+      <Dialog open={inviteOpen} onOpenChange={setInviteOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Adicionar usuário</DialogTitle>
+            <DialogDescription>
+              O sistema cria a conta e gera um link de acesso para você enviar à pessoa (WhatsApp ou e-mail).
+              Ao abrir o link, ela define a própria senha.
+            </DialogDescription>
+          </DialogHeader>
+          <form
+            className="space-y-3"
+            onSubmit={(e) => { e.preventDefault(); inviteMut.mutate(); }}
+          >
+            <div>
+              <Label htmlFor="inv-name">Nome</Label>
+              <Input
+                id="inv-name"
+                value={form.full_name}
+                onChange={(e) => setForm({ ...form, full_name: e.target.value })}
+                required
+              />
+            </div>
+            <div>
+              <Label htmlFor="inv-email">E-mail</Label>
+              <Input
+                id="inv-email"
+                type="email"
+                autoComplete="off"
+                value={form.email}
+                onChange={(e) => setForm({ ...form, email: e.target.value })}
+                required
+              />
+            </div>
+            <div>
+              <Label>Papel</Label>
+              <Select value={form.role} onValueChange={(v) => setForm({ ...form, role: v as AppRole })}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {roles.map((r) => (
+                    <SelectItem key={r} value={r}>
+                      {ROLE_INFO[r].label} — {ROLE_INFO[r].description}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <DialogFooter>
+              <Button type="submit" disabled={inviteMut.isPending}>
+                {inviteMut.isPending ? "Criando…" : "Criar e gerar link"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <GeneratedLinkDialog value={generated} onClose={() => setGenerated(null)} />
     </Card>
+  );
+}
+
+function GeneratedLinkDialog({
+  value,
+  onClose,
+}: {
+  value: { title: string; who: string; link: string } | null;
+  onClose: () => void;
+}) {
+  const [copied, setCopied] = useState(false);
+  useEffect(() => { setCopied(false); }, [value?.link]);
+
+  async function copy() {
+    if (!value) return;
+    try {
+      await navigator.clipboard.writeText(value.link);
+      setCopied(true);
+      toast.success("Link copiado.");
+    } catch {
+      toast.error("Não consegui copiar. Selecione o link e copie manualmente.");
+    }
+  }
+
+  return (
+    <Dialog open={!!value} onOpenChange={(o) => { if (!o) onClose(); }}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{value?.title}</DialogTitle>
+          <DialogDescription>
+            Envie este link para <b>{value?.who}</b>. Ele só funciona uma vez e expira em pouco tempo
+            (em geral 1 hora). Se expirar, gere outro em "Link de nova senha".
+          </DialogDescription>
+        </DialogHeader>
+        <div className="flex gap-2">
+          <Input readOnly value={value?.link ?? ""} onFocus={(e) => e.currentTarget.select()} className="font-mono text-xs" />
+          <Button type="button" variant="outline" onClick={copy} aria-label="Copiar link">
+            {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+          </Button>
+        </div>
+        <p className="text-xs text-muted-foreground">
+          Quem tiver este link entra na conta, então envie só para a própria pessoa.
+        </p>
+        <DialogFooter>
+          <Button onClick={onClose}>Pronto</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
