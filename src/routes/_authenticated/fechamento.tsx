@@ -233,6 +233,7 @@ function ClosingPage() {
   return (
     <div className="space-y-6">
       <PageHeader
+        eyebrow="Rotina do mês · etapas 3 e 4"
         title="Fechamento mensal"
         description="Confira a prévia, feche o mês e baixe o Excel oficial para a folha."
         actions={

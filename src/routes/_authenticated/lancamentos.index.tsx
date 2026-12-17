@@ -14,6 +14,7 @@ import { Loading } from "@/components/ui/spinner";
 import { Plus, Search, AlertTriangle } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { useState } from "react";
+import { PageTitle } from "@/components/page-header";
 
 export const Route = createFileRoute("/_authenticated/lancamentos/")({
   component: LaunchesIndex,
@@ -32,11 +33,12 @@ function LaunchesIndex() {
 
   return (
     <div className="space-y-6">
-      <div className="flex justify-between items-center">
-        <div>
-          <h1 className="text-2xl font-semibold">Ajustes manuais</h1>
-          <p className="text-sm text-muted-foreground">Últimos 100 lançamentos de coparticipação.</p>
-        </div>
+      <div className="flex flex-wrap gap-3 justify-between items-end">
+        <PageTitle
+          eyebrow="Ferramentas"
+          title="Ajustes manuais"
+          description="Últimos 100 lançamentos de coparticipação."
+        />
         <Button asChild>
           <Link to="/lancamentos/novo"><Plus className="h-4 w-4 mr-2" />Novo lançamento</Link>
         </Button>

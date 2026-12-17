@@ -16,6 +16,7 @@ import { formatMonthPtBR, toMonthISO } from "@/lib/calc/date";
 import { useState, useEffect } from "react";
 import { toast } from "sonner";
 import { AlertTriangle, Info } from "lucide-react";
+import { PageTitle } from "@/components/page-header";
 
 export const Route = createFileRoute("/_authenticated/lancamentos/novo")({
   component: NewLaunch,
@@ -69,12 +70,11 @@ function NewLaunch() {
 
   return (
     <div className="space-y-6 max-w-3xl">
-      <div>
-        <h1 className="text-2xl font-semibold">Novo lançamento</h1>
-        <p className="text-sm text-muted-foreground">
-          Registre uma coparticipação. O motor no servidor aplica as faixas de parcelamento e o teto mensal.
-        </p>
-      </div>
+      <PageTitle
+        eyebrow="Ferramentas · Ajustes manuais"
+        title="Novo lançamento"
+        description="Registre uma coparticipação. O motor no servidor aplica as faixas de parcelamento e o teto mensal."
+      />
 
       <Card>
         <CardHeader><CardTitle className="text-base">Dados do lançamento</CardTitle></CardHeader>

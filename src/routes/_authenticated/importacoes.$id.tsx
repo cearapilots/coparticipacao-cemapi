@@ -380,8 +380,11 @@ function BatchDetail() {
         <BackLink />
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
+            <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-brand-ink">
+              Rotina do mês · etapa 2
+            </div>
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-2xl font-semibold tracking-tight">Revisão do lote · {competenceLabel}</h1>
+              <h1 className="font-display text-[1.85rem] font-semibold leading-[1.1] tracking-tight md:text-[2.1rem]">Revisão do lote · {competenceLabel}</h1>
               <StatusBadge kind="batch" status={batch.status} />
             </div>
             <p className="text-sm text-muted-foreground">
@@ -965,7 +968,7 @@ function BatchDetail() {
 function BackLink() {
   return (
     <Link to="/importacoes" className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
-      <ArrowLeft className="h-3 w-3" /> Importar Unimed
+      <ArrowLeft className="h-3 w-3" /> Importar PDF
     </Link>
   );
 }

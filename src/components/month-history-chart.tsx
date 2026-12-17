@@ -32,7 +32,8 @@ const reais = (v: number) =>
  */
 export function MonthHistoryChart({ data }: { data: HistoryPoint[] }) {
   const rows = data.map((d) => ({
-    label: formatMonthPtBR(d.month),
+    // "Ago/2026" -> "Ago/26": cabe os 6 meses mesmo na coluna lateral.
+    label: formatMonthPtBR(d.month).replace(/\/\d{2}(\d{2})$/, "/$1"),
     descontado: d.descontado_cents / 100,
     lancado: d.lancado_cents / 100,
   }));
@@ -47,7 +48,7 @@ export function MonthHistoryChart({ data }: { data: HistoryPoint[] }) {
         <ChartContainer config={config} className="aspect-auto h-[260px] w-full">
           <BarChart data={rows} barGap={2} barCategoryGap="30%" accessibilityLayer margin={{ left: 4, right: 4, top: 8 }}>
             <CartesianGrid vertical={false} />
-            <XAxis dataKey="label" tickLine={false} axisLine={false} tickMargin={8} />
+            <XAxis dataKey="label" tickLine={false} axisLine={false} tickMargin={8} interval={0} fontSize={11} />
             <YAxis
               tickLine={false}
               axisLine={false}

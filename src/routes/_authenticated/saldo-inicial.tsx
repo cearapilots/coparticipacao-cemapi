@@ -16,6 +16,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Info } from "lucide-react";
+import { PageTitle } from "@/components/page-header";
 
 export const Route = createFileRoute("/_authenticated/saldo-inicial")({
   component: OpeningBalancePage,
@@ -71,10 +72,11 @@ function OpeningBalancePage() {
 
   return (
     <div className="space-y-6 max-w-4xl">
-      <div>
-        <h1 className="text-2xl font-semibold">Saldo inicial</h1>
-        <p className="text-sm text-muted-foreground">Base anterior já existente — não passa pela regra nova de parcelamento.</p>
-      </div>
+      <PageTitle
+        eyebrow="Ferramentas"
+        title="Saldo inicial"
+        description="Base anterior já existente — não passa pela regra nova de parcelamento."
+      />
 
       <Alert variant="destructive">
         <Info className="h-4 w-4" />

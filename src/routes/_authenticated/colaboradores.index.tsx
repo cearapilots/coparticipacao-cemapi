@@ -13,6 +13,7 @@ import { useState, useMemo } from "react";
 import { Plus, Search, Download } from "lucide-react";
 import { toast } from "sonner";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { PageTitle } from "@/components/page-header";
 
 export const Route = createFileRoute("/_authenticated/colaboradores/")({
   component: EmployeesPage,
@@ -102,11 +103,12 @@ function EmployeesPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap gap-3 justify-between items-center">
-        <div>
-          <h1 className="text-2xl font-semibold">Colaboradores</h1>
-          <p className="text-sm text-muted-foreground">{employees.length} cadastrados · {filtered.length} exibidos</p>
-        </div>
+      <div className="flex flex-wrap gap-3 justify-between items-end">
+        <PageTitle
+          eyebrow="Cadastros"
+          title="Colaboradores"
+          description={<>{employees.length} cadastrados · {filtered.length} exibidos</>}
+        />
         <Dialog open={dialogOpen} onOpenChange={(o) => { setDialogOpen(o); if (!o) setForm(emptyForm); }}>
           <DialogTrigger asChild>
             <Button onClick={() => setForm(emptyForm)}><Plus className="h-4 w-4 mr-2" />Novo colaborador</Button>

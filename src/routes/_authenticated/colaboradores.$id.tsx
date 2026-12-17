@@ -30,6 +30,7 @@ import { splitIntoInstallments } from "@/lib/calc/installments";
 import { useMemo, useState } from "react";
 import { Trash2, FileDown, Download, Info } from "lucide-react";
 import { toast } from "sonner";
+import { PageTitle } from "@/components/page-header";
 
 export const Route = createFileRoute("/_authenticated/colaboradores/$id")({
   component: EmployeeDetail,
@@ -232,15 +233,18 @@ function EmployeeDetail() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold">{employee.full_name}</h1>
-        <p className="text-sm text-muted-foreground">
-          {employee.payroll_code ? `Cód. ${employee.payroll_code} · ` : ""}
-          {employee.registration_number ? `Matr. ${employee.registration_number} · ` : ""}
-          {employee.section_name ?? ""}{" "}
-          <span className="ml-2">{statusBadge(employee.status)}</span>
-        </p>
-      </div>
+      <PageTitle
+        eyebrow="Colaborador"
+        title={employee.full_name}
+        description={
+          <span className="inline-flex flex-wrap items-center gap-x-1">
+            {employee.payroll_code ? `Cód. ${employee.payroll_code} · ` : ""}
+            {employee.registration_number ? `Matr. ${employee.registration_number} · ` : ""}
+            {employee.section_name ?? ""}
+            <span className="ml-2">{statusBadge(employee.status)}</span>
+          </span>
+        }
+      />
 
       <Tabs defaultValue="resumo">
         <TabsList>

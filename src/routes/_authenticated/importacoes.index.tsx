@@ -248,7 +248,8 @@ function ImportsPage() {
   return (
     <div className="space-y-6 max-w-5xl">
       <PageHeader
-        title="Importar Unimed"
+        eyebrow="Rotina do mês · etapa 1"
+        title="Importar PDF da Unimed"
         description="Arraste o PDF mensal da Unimed. O sistema lê os titulares e os valores e cria um lote para você revisar antes de virar desconto."
       />
 

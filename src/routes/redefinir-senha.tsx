@@ -7,8 +7,8 @@ import { friendlyAuthError } from "@/lib/auth-errors";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Loading, Spinner } from "@/components/ui/spinner";
+import { AuthShell } from "@/components/auth-shell";
 
 /**
  * Página pública aberta pelo link de "esqueci minha senha" ou pelo link de
@@ -68,40 +68,40 @@ function ResetPasswordPage() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-sidebar p-4">
-      <Card className="w-full max-w-md shadow-xl">
-        <CardHeader className="items-center space-y-2 text-center">
-          <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-primary/10 text-primary">
-            {phase === "invalid" ? <ShieldX className="h-6 w-6" /> : <KeyRound className="h-6 w-6" />}
+    <AuthShell>
+      <div className="mb-5 space-y-2 text-center">
+        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-primary/10 text-primary">
+          {phase === "invalid" ? <ShieldX className="h-6 w-6" /> : <KeyRound className="h-6 w-6" />}
+        </div>
+        <h1 className="font-display text-2xl font-semibold tracking-tight">
+          {isInvite ? "Crie sua senha" : "Definir nova senha"}
+        </h1>
+        <p className="text-sm text-muted-foreground">
+          {isInvite ? "Seu acesso foi liberado. Escolha uma senha para entrar." : "Escolha uma senha nova para a sua conta."}
+        </p>
+      </div>
+      {phase === "loading" && <Loading label="Validando o link..." />}
+      {phase === "invalid" && (
+        <div className="space-y-4 text-center">
+          <p className="text-sm text-muted-foreground">{problem}</p>
+          <Button asChild className="w-full"><Link to="/auth">Voltar para o login</Link></Button>
+        </div>
+      )}
+      {phase === "form" && (
+        <form onSubmit={submit} className="space-y-4">
+          <div className="space-y-1.5">
+            <Label htmlFor="pw">Nova senha</Label>
+            <Input id="pw" type="password" autoComplete="new-password" className="h-10" value={pw} onChange={(e) => setPw(e.target.value)} required minLength={8} />
           </div>
-          <CardTitle className="text-xl">{isInvite ? "Crie sua senha" : "Definir nova senha"}</CardTitle>
-          <CardDescription>Coparticipação Unimed · Ceará Marine Pilots</CardDescription>
-        </CardHeader>
-        <CardContent>
-          {phase === "loading" && <Loading label="Validando o link..." />}
-          {phase === "invalid" && (
-            <div className="space-y-4 text-center">
-              <p className="text-sm text-muted-foreground">{problem}</p>
-              <Button asChild className="w-full"><Link to="/auth">Voltar para o login</Link></Button>
-            </div>
-          )}
-          {phase === "form" && (
-            <form onSubmit={submit} className="space-y-3">
-              <div>
-                <Label htmlFor="pw">Nova senha</Label>
-                <Input id="pw" type="password" autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} required minLength={8} />
-              </div>
-              <div>
-                <Label htmlFor="pw2">Repita a nova senha</Label>
-                <Input id="pw2" type="password" autoComplete="new-password" value={pw2} onChange={(e) => setPw2(e.target.value)} required minLength={8} />
-              </div>
-              <Button type="submit" className="w-full" disabled={busy}>
-                {busy && <Spinner />}{isInvite ? "Criar senha e entrar" : "Salvar e entrar"}
-              </Button>
-            </form>
-          )}
-        </CardContent>
-      </Card>
-    </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="pw2">Repita a nova senha</Label>
+            <Input id="pw2" type="password" autoComplete="new-password" className="h-10" value={pw2} onChange={(e) => setPw2(e.target.value)} required minLength={8} />
+          </div>
+          <Button type="submit" size="lg" className="w-full" disabled={busy}>
+            {busy && <Spinner />}{isInvite ? "Criar senha e entrar" : "Salvar e entrar"}
+          </Button>
+        </form>
+      )}
+    </AuthShell>
   );
 }

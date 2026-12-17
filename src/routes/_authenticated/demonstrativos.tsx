@@ -175,6 +175,7 @@ function StatementsPage() {
   return (
     <div className="space-y-6">
       <PageHeader
+        eyebrow="Rotina do mês · etapa 5"
         title="Demonstrativos"
         description="Gere os demonstrativos do mês de uma vez e baixe tudo em um único PDF para imprimir ou enviar."
         actions={

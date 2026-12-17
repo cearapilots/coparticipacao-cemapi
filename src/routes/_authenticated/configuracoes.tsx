@@ -23,6 +23,7 @@ import { Loading } from "@/components/ui/spinner";
 import { useState, useEffect } from "react";
 import { toast } from "sonner";
 import { centsToMoney, moneyToCents } from "@/lib/calc/money";
+import { PageTitle } from "@/components/page-header";
 
 function auditActionLabel(a: string): string {
   const map: Record<string, string> = {
@@ -70,12 +71,11 @@ function SettingsPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold">Configurações</h1>
-        <p className="text-sm text-muted-foreground">
-          {isAdmin ? "Você é admin — pode alterar configurações e papéis." : "Apenas leitura. Somente admin pode alterar."}
-        </p>
-      </div>
+      <PageTitle
+        eyebrow="Administração"
+        title="Configurações"
+        description={isAdmin ? "Você é admin — pode alterar configurações e papéis." : "Apenas leitura. Somente admin pode alterar."}
+      />
 
       <Tabs defaultValue="params">
         <TabsList>

@@ -1,0 +1,13 @@
+{
+  "name": "Coparticipação Unimed · Ceará Marine Pilots",
+  "short_name": "Coparticipação",
+  "lang": "pt-BR",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#fbf9f5",
+  "theme_color": "#134834",
+  "icons": [
+    { "src": "/icon-192.png", "type": "image/png", "sizes": "192x192" },
+    { "src": "/icon-512.png", "type": "image/png", "sizes": "512x512" }
+  ]
+}
