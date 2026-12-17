@@ -247,3 +247,82 @@ export const deleteEmployeeStatementExport = createServerFn({ method: "POST" })
     });
     return { ok: true };
   });
+
+/**
+ * Candidatos a demonstrativo de um mês (SOMENTE LEITURA), para a geração em
+ * lote: colaboradores ativos (e inativos que ainda têm valores), com o
+ * desconto do mês, o saldo em aberto e quem já recebeu no mês / no anterior.
+ */
+export const listStatementCandidates = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d) => z.object({ reference_month: z.string() }).parse(d))
+  .handler(async ({ context, data }) => {
+    const { requireAnyRole } = await import("./authz.server");
+    await requireAnyRole(context.supabase, context.userId, ["admin", "rh"]);
+
+    const month = toMonthISO(data.reference_month);
+    const [y, m] = month.split("-").map(Number);
+    const prev = toMonthISO(new Date(Date.UTC(y, m - 2, 1)));
+
+    const [empRes, ledgerRes, itemsRes, stRes] = await Promise.all([
+      context.supabase.from("employees")
+        .select("id, full_name, payroll_code, section_code, section_name, status")
+        .order("full_name"),
+      context.supabase.from("payroll_monthly_ledger")
+        .select("employee_id, amount_to_deduct_cents")
+        .eq("payroll_month", month),
+      context.supabase.from("installment_plan_items")
+        .select("employee_id, scheduled_amount_cents")
+        .gte("due_month", month)
+        .neq("status", "superseded"),
+      context.supabase.from("employee_statement_exports")
+        .select("id, employee_id, reference_month, generated_at, file_storage_path")
+        .in("reference_month", [month, prev])
+        .order("generated_at", { ascending: false }),
+    ]);
+    if (empRes.error) throw empRes.error;
+    if (ledgerRes.error) throw ledgerRes.error;
+    if (itemsRes.error) throw itemsRes.error;
+    if (stRes.error) throw stRes.error;
+
+    const amountBy = new Map<string, number>();
+    for (const r of ledgerRes.data ?? []) {
+      amountBy.set(r.employee_id, (amountBy.get(r.employee_id) ?? 0) + (r.amount_to_deduct_cents ?? 0));
+    }
+    const openBy = new Map<string, number>();
+    for (const it of itemsRes.data ?? []) {
+      openBy.set(it.employee_id, (openBy.get(it.employee_id) ?? 0) + (it.scheduled_amount_cents ?? 0));
+    }
+    const latestThis = new Map<string, { id: string; generated_at: string; file_storage_path: string | null }>();
+    const prevRecipients = new Set<string>();
+    for (const s of stRes.data ?? []) {
+      if (toMonthISO(s.reference_month) === month) {
+        if (!latestThis.has(s.employee_id)) {
+          latestThis.set(s.employee_id, { id: s.id, generated_at: s.generated_at, file_storage_path: s.file_storage_path });
+        }
+      } else {
+        prevRecipients.add(s.employee_id);
+      }
+    }
+
+    const rows = (empRes.data ?? [])
+      .map((e) => ({
+        id: e.id,
+        full_name: e.full_name,
+        payroll_code: e.payroll_code,
+        section_code: e.section_code,
+        section_name: e.section_name,
+        status: e.status,
+        amount_cents: amountBy.get(e.id) ?? 0,
+        open_balance_cents: openBy.get(e.id) ?? 0,
+        statement: latestThis.get(e.id) ?? null,
+        received_prev: prevRecipients.has(e.id),
+      }))
+      .filter((r) => r.status === "active" || r.amount_cents > 0 || r.open_balance_cents > 0 || !!r.statement)
+      .sort((a, b) =>
+        (a.section_code ?? "99").localeCompare(b.section_code ?? "99", "pt-BR", { numeric: true }) ||
+        a.full_name.localeCompare(b.full_name, "pt-BR"),
+      );
+
+    return { month, prev_month: prev, rows };
+  });
